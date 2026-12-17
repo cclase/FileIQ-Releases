@@ -1,6 +1,6 @@
 {
-  "version": "2.6.0",
-  "installerUrl": "https://github.com/cclase/FileIQ-Releases/releases/download/v2.6.0/FileIQ-Setup.exe",
-  "sha256": "20565D038155A749E024F4069D7077AC37212283A977B13EAFDF00E48A0EB168",
-  "releaseNotesUrl": "https://github.com/cclase/FileIQ-Releases/releases/tag/v2.6.0"
+  "version": "2.6.1",
+  "installerUrl": "https://github.com/cclase/FileIQ-Releases/releases/download/v2.6.1/FileIQ-Setup.exe",
+  "sha256": "F45D9A8F5160C23408E30F16BF1412909297D0E7CD1CC75B395E3395912A60EA",
+  "releaseNotesUrl": "https://github.com/cclase/FileIQ-Releases/releases/tag/v2.6.1"
 }

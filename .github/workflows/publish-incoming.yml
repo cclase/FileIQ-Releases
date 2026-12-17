@@ -1,0 +1,75 @@
+name: Publish incoming FileIQ release
+
+# The private FileIQ repository's "Release FileIQ" workflow pushes a branch named
+# incoming/v<version> holding the signed installer, its checksum and update.json.
+# This workflow checks them, creates the public release, updates the feed on main
+# and removes the branch. It needs no stored secrets.
+
+on:
+  push:
+    branches:
+      - 'incoming/v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-incoming
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the handover
+        run: |
+          set -euo pipefail
+          version="${BRANCH#incoming/v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "Branch $BRANCH is not incoming/v<major.minor.patch>."; exit 1; fi
+          for f in incoming/FileIQ-Setup.exe incoming/FileIQ-Setup.exe.sha256 incoming/update.json; do
+            if [ ! -f "$f" ]; then echo "Missing $f"; exit 1; fi
+          done
+          actual="$(sha256sum incoming/FileIQ-Setup.exe | cut -d' ' -f1 | tr 'a-f' 'A-F')"
+          listed="$(cut -d' ' -f1 incoming/FileIQ-Setup.exe.sha256 | tr -d '\r\n' | tr 'a-f' 'A-F')"
+          if [ "$actual" != "$listed" ]; then echo 'The installer does not match its checksum file.'; exit 1; fi
+          if [ "$(jq -r .version incoming/update.json)" != "$version" ]; then echo 'update.json names a different version.'; exit 1; fi
+          if [ "$(jq -r .sha256 incoming/update.json | tr 'a-f' 'A-F')" != "$actual" ]; then echo 'update.json has a different checksum.'; exit 1; fi
+          if [ "$(jq -r .installerUrl incoming/update.json)" != "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${version}/FileIQ-Setup.exe" ]; then echo 'update.json points somewhere else.'; exit 1; fi
+          echo "FILEIQ_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Create or update the release
+        run: |
+          set -euo pipefail
+          tag="v$FILEIQ_VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" incoming/FileIQ-Setup.exe incoming/FileIQ-Setup.exe.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$tag" incoming/FileIQ-Setup.exe incoming/FileIQ-Setup.exe.sha256 --repo "$GITHUB_REPOSITORY" --target main --title "FileIQ $FILEIQ_VERSION" --notes "Signed FileIQ $FILEIQ_VERSION installer and SHA-256 checksum."
+          fi
+
+      - name: Point the update feed at the release
+        run: |
+          set -euo pipefail
+          cp incoming/update.json "$RUNNER_TEMP/update.json"
+          git fetch --depth 1 origin main
+          git checkout -B main FETCH_HEAD
+          cp "$RUNNER_TEMP/update.json" update.json
+          rm -f FileIQ-Setup.exe
+          git config user.name 'FileIQ Release Bot'
+          git config user.email 'actions@users.noreply.github.com'
+          git add --all
+          if git diff --cached --quiet; then
+            echo 'The feed already points at this release.'
+          else
+            git commit -m "Publish FileIQ $FILEIQ_VERSION feed"
+            git push origin main
+          fi
+
+      - name: Remove the handover branch
+        run: git push origin --delete "$BRANCH"
